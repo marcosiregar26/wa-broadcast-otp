@@ -1,0 +1,5 @@
+{
+  "watch": ["src"],
+  "ignore": [".wwebjs_auth/*", ".wwebjs_cache/*", "data/*", "database/*"],
+  "ext": "js,mjs,cjs,json"
+}

@@ -1,0 +1,146 @@
+{
+  "info": {
+    "name": "WA Broadcast & OTP Bot API",
+    "description": "Koleksi endpoint Express.js untuk koneksi WhatsApp Web, Broadcast Pesan Massal, dan OTP Otomatis.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:4000",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "1. WhatsApp Session",
+      "item": [
+        {
+          "name": "Get Database Info (MySQL Laragon / SQLite)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/db-info"
+          }
+        },
+        {
+          "name": "Get Connection Status",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/status"
+          }
+        },
+        {
+          "name": "Get Groups",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/groups"
+          }
+        },
+        {
+          "name": "Restart Client",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrl}}/api/restart"
+          }
+        },
+        {
+          "name": "Reset Session",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrl}}/api/reset-session"
+          }
+        },
+        {
+          "name": "Logout",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrl}}/api/logout"
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. Pesan Massal (Broadcast)",
+      "item": [
+        {
+          "name": "Send Broadcast to Groups",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"groupIds\": [\n    \"120363000000000000@g.us\"\n  ],\n  \"message\": \"Halo, ini pengumuman uji coba dari Postman!\",\n  \"delayMs\": 3000\n}"
+            },
+            "url": "{{baseUrl}}/api/broadcast"
+          }
+        },
+        {
+          "name": "Get Broadcast History",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/broadcasts?limit=20"
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. OTP Otomatis",
+      "item": [
+        {
+          "name": "Send Auto OTP",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"phone\": \"081234567890\"\n}"
+            },
+            "url": "{{baseUrl}}/api/otp/send"
+          }
+        },
+        {
+          "name": "Verify OTP",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"phone\": \"081234567890\",\n  \"code\": \"123456\"\n}"
+            },
+            "url": "{{baseUrl}}/api/otp/verify"
+          }
+        },
+        {
+          "name": "Get OTP History",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/otp/history?limit=30"
+          }
+        }
+      ]
+    }
+  ]
+}
