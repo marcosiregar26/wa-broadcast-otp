@@ -16,13 +16,11 @@ import {
   AlertCircle,
   CheckCircle2,
   RefreshCcw,
-  Pencil,
 } from 'lucide-react';
 import {
   socket,
   ADMIN_TOKEN_KEY,
   getAdminMe,
-  postAdminRename,
   getStatus,
   getGroups,
   getBroadcastHistory,
@@ -43,6 +41,7 @@ import MessageComposer from './components/MessageComposer';
 import ProgressLog from './components/ProgressLog';
 import OTPPanel from './components/OTPPanel';
 import BroadcastHistory from './components/BroadcastHistory';
+import AdminProfile from './components/AdminProfile';
 import { Alert, AlertTitle, AlertDescription } from './components/ui/alert';
 import { Badge } from './components/ui/badge';
 import { Spinner } from './components/ui/spinner';
@@ -73,9 +72,6 @@ export default function App() {
   const [adminUser, setAdminUser] = useState(null);
   const [checkingAuth, setCheckingAuth] = useState(true);
   const [showApiKeyModal, setShowApiKeyModal] = useState(false);
-  const [showRenameModal, setShowRenameModal] = useState(false);
-  const [renameInput, setRenameInput] = useState('');
-  const [renaming, setRenaming] = useState(false);
 
   const [activeTab, setActiveTab] = useState('broadcast'); // broadcast | otp | history
   const [targetMode, setTargetMode] = useState('groups'); // groups | contacts
@@ -431,27 +427,6 @@ export default function App() {
     setAdminUser(null);
   };
 
-  const handleRenameSubmit = async (e) => {
-    e.preventDefault();
-    if (!renameInput.trim()) return;
-    setRenaming(true);
-    try {
-      const { data } = await postAdminRename(renameInput.trim());
-      localStorage.setItem(ADMIN_TOKEN_KEY, data.token);
-      setAdminUser(data.username);
-      setShowRenameModal(false);
-      toast.add({ type: 'success', description: `Nama admin diubah menjadi "${data.username}".` });
-    } catch (err) {
-      toast.add({
-        type: 'error',
-        description: err.response?.data?.error || 'Gagal mengganti nama admin.',
-        priority: 'high',
-      });
-    } finally {
-      setRenaming(false);
-    }
-  };
-
   if (checkingAuth) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#FCF5EB]">
@@ -607,12 +582,7 @@ export default function App() {
                   <DropdownMenuContent align="start" side="top" className="w-48">
                     <DropdownMenuGroup>
                       <DropdownMenuLabel>Profil Admin</DropdownMenuLabel>
-                      <DropdownMenuItem
-                        onClick={() => {
-                          setRenameInput(adminUser || '');
-                          setShowRenameModal(true);
-                        }}
-                      >
+                      <DropdownMenuItem onClick={() => setActiveTab('profile')}>
                         <Shield />
                         Profil
                       </DropdownMenuItem>
@@ -669,6 +639,15 @@ export default function App() {
           <OTPPanel me={me} />
         ) : activeTab === 'history' ? (
           <BroadcastHistory />
+        ) : activeTab === 'profile' ? (
+          <AdminProfile
+            adminUser={adminUser}
+            onAdminUserChange={setAdminUser}
+            me={me}
+            waStatus={status}
+            onLogoutWa={handleLogout}
+            onLogoutAdmin={handleAdminLogout}
+          />
         ) : (
           <div className="flex flex-1 flex-col gap-4">
             {/* Target Mode ButtonGroup */}
@@ -729,34 +708,6 @@ export default function App() {
       </div>
 
       <ApiKeyModal open={showApiKeyModal} onClose={() => setShowApiKeyModal(false)} />
-
-      {showRenameModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 px-4">
-          <form
-            onSubmit={handleRenameSubmit}
-            className="w-full max-w-sm space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xl"
-          >
-            <h2 className="text-sm font-bold text-slate-900">Profil Admin</h2>
-            <input
-              type="text"
-              value={renameInput}
-              onChange={(e) => setRenameInput(e.target.value)}
-              placeholder="Masukkan nama admin baru"
-              autoFocus
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-900 focus:border-emerald-700 focus:bg-white focus:outline-none"
-            />
-            <div className="flex justify-end gap-2">
-              <Button variant="outline" onClick={() => setShowRenameModal(false)}>
-                Batal
-              </Button>
-              <Button type="submit" disabled={renaming}>
-                {renaming ? 'Menyimpan...' : 'Simpan'}
-              </Button>
-            </div>
-          </form>
-        </div>
-      )}
-
       <Toaster />
 
       {/* Mobile Bottom Navigation */}
