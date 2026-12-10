@@ -10,8 +10,12 @@ import {
   Settings,
   Smartphone,
   AlertCircle,
+  RefreshCw,
+  UserPlus,
 } from 'lucide-react';
+import { Button } from './ui/button';
 import { Alert, AlertTitle, AlertDescription } from './ui/alert';
+import { toast } from './ui/toast';
 
 function formatPairingCode(code) {
   const clean = String(code || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase();
@@ -27,9 +31,15 @@ export default function QRPanel({
   pairingPhone,
   status,
   loading,
+  savedSessions = [],
+  onSwitchSaved,
   onRequestPairingCode,
+  onReconnectPrevious,
+  onStartNewNumber,
+  sessionBusy = false,
+  initialMode = 'qr',
 }) {
-  const [loginMode, setLoginMode] = useState('qr'); // qr | phone
+  const [loginMode, setLoginMode] = useState(initialMode); // qr | phone
   const [phoneInput, setPhoneInput] = useState('');
   const [requestingCode, setRequestingCode] = useState(false);
   const [localError, setLocalError] = useState(null);
@@ -48,8 +58,11 @@ export default function QRPanel({
     setRequestingCode(true);
     try {
       await onRequestPairingCode(phoneInput.trim());
+      toast.add({ type: 'success', description: 'Kode pairing berhasil dibuat. Masukkan di WhatsApp HP Anda.' });
     } catch (err) {
-      setLocalError(err?.response?.data?.error || err?.message || 'Gagal meminta kode pairing.');
+      const msg = err?.response?.data?.error || err?.message || 'Gagal meminta kode pairing.';
+      setLocalError(msg);
+      toast.add({ type: 'error', description: msg, priority: 'high' });
     } finally {
       setRequestingCode(false);
     }
@@ -88,6 +101,34 @@ export default function QRPanel({
         </span>
       </div>
 
+      {/* Nomor Tersimpan (Tanpa Scan QR Ulang) */}
+      {savedSessions.length > 0 && status !== 'ready' && !isSyncing && (
+        <div className="mb-4 flex w-full flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-white px-5 py-3.5 shadow-sm">
+          <div className="text-left">
+            <p className="text-xs font-bold text-slate-900">
+              Nomor yang sudah pernah login tersimpan
+            </p>
+            <p className="text-[11px] text-slate-500">
+              Klik nomor di samping untuk langsung masuk tanpa scan QR ulang.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {savedSessions.map((s) => (
+              <Button
+                key={s.clientId}
+                variant="outline"
+                size="sm"
+                disabled={sessionBusy}
+                onClick={() => onSwitchSaved?.(s.clientId)}
+              >
+                <RefreshCw size={12} className={sessionBusy ? 'animate-spin' : ''} />
+                {s.displayName || 'WhatsApp'} (+{s.phoneNumber})
+              </Button>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* Main Login Card ala WhatsApp Web */}
       <div className="w-full rounded-2xl border border-slate-900/15 bg-white px-6 py-8 shadow-sm sm:px-10 sm:py-10">
         {isSyncing ? (
@@ -116,12 +157,35 @@ export default function QRPanel({
             )}
           </div>
         ) : status === 'disconnected' ? (
-          <div className="mx-auto flex max-w-md flex-col items-center justify-center gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-6 py-10 text-center text-sm text-rose-700">
-            <WifiOff size={32} />
-            <p className="font-semibold">Koneksi terputus.</p>
-            <p className="text-xs text-rose-600">
-              Klik tombol <strong>Restart</strong> atau <strong>Reset Sesi</strong> di kanan atas untuk memuat ulang QR / kode login.
-            </p>
+          <div className="mx-auto max-w-md space-y-5 py-4 text-center">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-700">
+              <Smartphone size={24} />
+            </div>
+            <div className="space-y-1.5">
+              <h1 className="text-xl font-bold text-slate-900">
+                Pilih Nomor WhatsApp
+              </h1>
+              <p className="text-xs leading-relaxed text-slate-600">
+                Lanjutkan menggunakan nomor WhatsApp sebelumnya yang tersimpan atau tautkan nomor baru.
+              </p>
+            </div>
+            <div className="flex flex-col gap-2.5 sm:flex-row sm:justify-center">
+              <Button
+                variant="outline"
+                onClick={onReconnectPrevious}
+                disabled={sessionBusy}
+              >
+                <RefreshCw size={14} className={sessionBusy ? 'animate-spin' : ''} />
+                Lanjut Nomor Sebelumnya
+              </Button>
+              <Button
+                onClick={onStartNewNumber}
+                disabled={sessionBusy}
+              >
+                <UserPlus size={14} />
+                Masukkan Nomor Baru
+              </Button>
+            </div>
           </div>
         ) : loginMode === 'qr' ? (
           <div className="flex flex-col items-center justify-between gap-8 md:flex-row md:items-start">
@@ -196,7 +260,7 @@ export default function QRPanel({
             </div>
           </div>
         ) : (
-          /* Phone Number Login Mode ala WhatsApp Web */
+          // Phone Number Login Mode ala WhatsApp Web
           <div className="mx-auto max-w-md space-y-6 text-center">
             <div className="space-y-1.5">
               <h1 className="text-2xl font-normal tracking-tight text-slate-900">

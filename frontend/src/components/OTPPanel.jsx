@@ -196,14 +196,9 @@ export default function OTPPanel({ me }) {
         onSubmit={handleSendOtp}
         className="flex flex-col gap-5 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm lg:col-span-3"
       >
-        <div className="flex items-center justify-between gap-2 text-slate-900">
-          <div className="flex items-center gap-2">
-            <KeyRound size={18} aria-hidden="true" className="text-emerald-600" />
-            <h2 className="text-sm font-bold">Kirim OTP Otomatis</h2>
-          </div>
-          {me?.name && (
-            <Badge variant="success">Pengirim: {me.name}</Badge>
-          )}
+        <div className="flex items-center gap-2 text-slate-900">
+          <KeyRound size={18} aria-hidden="true" className="text-emerald-600" />
+          <h2 className="text-sm font-bold">Kirim OTP Otomatis</h2>
         </div>
 
         <div>

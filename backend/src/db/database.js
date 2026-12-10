@@ -450,6 +450,188 @@ async function getOtpHistory(limit = 30) {
     .all(safeLimit);
 }
 
+async function getAdminProfile(username = 'admin') {
+  const uname = String(username || 'admin').trim() || 'admin';
+  const now = Date.now();
+  const defaults = {
+    username: uname,
+    role: 'Super Admin',
+    email: 'admin@stbhinneka.ac.id',
+    institution: 'Universitas Satya Terra Bhinneka',
+    bio: 'Administrator Broadcast & OTP WhatsApp Kampus',
+    avatarUrl: null,
+  };
+
+  if (driver === 'mysql') {
+    const [rows] = await pool.execute(
+      `SELECT username, role, email, institution, bio, avatar_url AS avatarUrl
+       FROM admin_profiles WHERE username = ?`,
+      [uname]
+    );
+    if (rows[0]) return rows[0];
+    await pool.execute(
+      `INSERT INTO admin_profiles (username, role, email, institution, bio, avatar_url, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, NULL, ?, ?)`,
+      [uname, defaults.role, defaults.email, defaults.institution, defaults.bio, now, now]
+    );
+    return defaults;
+  }
+
+  const existing = sqliteDb
+    .prepare(
+      `SELECT username, role, email, institution, bio, avatar_url AS avatarUrl
+       FROM admin_profiles WHERE username = ?`
+    )
+    .get(uname);
+  if (existing) return existing;
+
+  sqliteDb
+    .prepare(
+      `INSERT INTO admin_profiles (username, role, email, institution, bio, avatar_url, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, NULL, ?, ?)`
+    )
+    .run(uname, defaults.role, defaults.email, defaults.institution, defaults.bio, now, now);
+  return defaults;
+}
+
+async function updateAdminProfile(username = 'admin', { institution, bio, avatarUrl } = {}) {
+  const current = await getAdminProfile(username);
+  const now = Date.now();
+  const nextInstitution = institution !== undefined ? String(institution) : current.institution;
+  const nextBio = bio !== undefined ? String(bio) : current.bio;
+  const nextAvatar = avatarUrl !== undefined ? avatarUrl : current.avatarUrl;
+
+  if (driver === 'mysql') {
+    await pool.execute(
+      `UPDATE admin_profiles SET institution = ?, bio = ?, avatar_url = ?, updated_at = ?
+       WHERE username = ?`,
+      [nextInstitution, nextBio, nextAvatar, now, current.username]
+    );
+    return getAdminProfile(current.username);
+  }
+
+  sqliteDb
+    .prepare(
+      `UPDATE admin_profiles SET institution = ?, bio = ?, avatar_url = ?, updated_at = ?
+       WHERE username = ?`
+    )
+    .run(nextInstitution, nextBio, nextAvatar, now, current.username);
+  return getAdminProfile(current.username);
+}
+
+async function getContacts() {
+  if (driver === 'mysql') {
+    const [rows] = await pool.query(
+      'SELECT phone, name FROM contacts ORDER BY created_at ASC, id ASC'
+    );
+    return rows;
+  }
+  return sqliteDb.prepare('SELECT phone, name FROM contacts ORDER BY created_at ASC, id ASC').all();
+}
+
+async function upsertContacts(items = []) {
+  const now = Date.now();
+  const clean = items
+    .map((c) => ({
+      phone: String(c?.phone || '').replace(/\D/g, ''),
+      name: String(c?.name || '').trim(),
+    }))
+    .filter((c) => c.phone.length >= 8);
+
+  if (clean.length === 0) return getContacts();
+
+  if (driver === 'mysql') {
+    const conn = await pool.getConnection();
+    try {
+      await conn.beginTransaction();
+      for (const c of clean) {
+        await conn.execute(
+          `INSERT INTO contacts (phone, name, created_at, updated_at)
+           VALUES (?, ?, ?, ?)
+           ON DUPLICATE KEY UPDATE
+             name = VALUES(name),
+             updated_at = VALUES(updated_at)`,
+          [c.phone, c.name, now, now]
+        );
+      }
+      await conn.commit();
+    } catch (err) {
+      await conn.rollback();
+      throw err;
+    } finally {
+      conn.release();
+    }
+    return getContacts();
+  }
+
+  const stmt = sqliteDb.prepare(
+    `INSERT INTO contacts (phone, name, created_at, updated_at)
+     VALUES (?, ?, ?, ?)
+     ON CONFLICT(phone) DO UPDATE SET
+       name = excluded.name,
+       updated_at = excluded.updated_at`
+  );
+  sqliteDb.exec('BEGIN');
+  try {
+    for (const c of clean) {
+      stmt.run(c.phone, c.name, now, now);
+    }
+    sqliteDb.exec('COMMIT');
+  } catch (err) {
+    sqliteDb.exec('ROLLBACK');
+    throw err;
+  }
+  return getContacts();
+}
+
+async function updateContact(oldPhone, { name, phone }) {
+  const prevPhone = String(oldPhone || '').replace(/\D/g, '');
+  const nextPhone = String(phone || '').replace(/\D/g, '');
+  const nextName = String(name || '').trim();
+  const now = Date.now();
+  if (nextPhone.length < 8) {
+    throw new Error('Nomor telepon minimal 8 digit.');
+  }
+
+  if (driver === 'mysql') {
+    if (prevPhone !== nextPhone) {
+      await pool.execute('DELETE FROM contacts WHERE phone = ?', [nextPhone]);
+    }
+    await pool.execute(
+      'UPDATE contacts SET phone = ?, name = ?, updated_at = ? WHERE phone = ?',
+      [nextPhone, nextName, now, prevPhone]
+    );
+    return getContacts();
+  }
+
+  if (prevPhone !== nextPhone) {
+    sqliteDb.prepare('DELETE FROM contacts WHERE phone = ?').run(nextPhone);
+  }
+  sqliteDb
+    .prepare('UPDATE contacts SET phone = ?, name = ?, updated_at = ? WHERE phone = ?')
+    .run(nextPhone, nextName, now, prevPhone);
+  return getContacts();
+}
+
+async function deleteContact(phone) {
+  const cleanPhone = String(phone || '').replace(/\D/g, '');
+  if (driver === 'mysql') {
+    await pool.execute('DELETE FROM contacts WHERE phone = ?', [cleanPhone]);
+    return getContacts();
+  }
+  sqliteDb.prepare('DELETE FROM contacts WHERE phone = ?').run(cleanPhone);
+  return getContacts();
+}
+
+async function clearContacts() {
+  if (driver === 'mysql') {
+    await pool.execute('DELETE FROM contacts');
+    return [];
+  }
+  sqliteDb.prepare('DELETE FROM contacts').run();
+  return [];
+}
+
 module.exports = {
   initDb,
   getDbInfo,
@@ -465,4 +647,11 @@ module.exports = {
   getLatestSentOtpByPhone,
   updateOtpStatus,
   getOtpHistory,
+  getAdminProfile,
+  updateAdminProfile,
+  getContacts,
+  upsertContacts,
+  updateContact,
+  deleteContact,
+  clearContacts,
 };

@@ -70,3 +70,23 @@ CREATE TABLE IF NOT EXISTS `otp_requests` (
     FOREIGN KEY (`session_id`) REFERENCES `wa_sessions`(`id`)
     ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `admin_profiles` (
+  `id` INT AUTO_INCREMENT PRIMARY KEY,
+  `username` VARCHAR(100) NOT NULL UNIQUE,
+  `role` VARCHAR(100) NOT NULL DEFAULT 'Super Admin',
+  `email` VARCHAR(190) NOT NULL DEFAULT 'admin@stbhinneka.ac.id',
+  `institution` VARCHAR(255) NOT NULL DEFAULT 'Universitas Satya Terra Bhinneka',
+  `bio` TEXT NULL,
+  `avatar_url` LONGTEXT NULL,
+  `created_at` BIGINT NOT NULL,
+  `updated_at` BIGINT NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `contacts` (
+  `id` INT AUTO_INCREMENT PRIMARY KEY,
+  `phone` VARCHAR(32) NOT NULL UNIQUE,
+  `name` VARCHAR(255) NOT NULL DEFAULT '',
+  `created_at` BIGINT NOT NULL,
+  `updated_at` BIGINT NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

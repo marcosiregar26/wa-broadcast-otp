@@ -9,19 +9,19 @@ const DEFAULT_TEMPLATES = [
     id: 'tpl-pengumuman',
     name: 'Pengumuman Umum',
     content:
-      'Halo rekan-rekan *{{nama_grup}}*,\n\nBerikut informasi terbaru per {{hari}}, {{tanggal}}:\n\n[Tulis isi pengumuman di sini]\n\nTerima kasih.',
+      'Halo rekan-rekan [nama_grup],\n\nBerikut informasi terbaru per [hari], [tanggal]:\n\n[Tulis isi pengumuman di sini]\n\nTerima kasih.',
   },
   {
     id: 'tpl-rapat',
     name: 'Undangan Rapat',
     content:
-      'Yth. Anggota *{{nama_grup}}*,\n\nDengan ini kami mengundang Bapak/Ibu/Rekan-rekan untuk mengikuti rapat pada:\n- Hari/Tanggal: {{hari}}, {{tanggal}}\n- Waktu: [Jam]\n- Tempat/Link: [Lokasi]\n\nMohon kehadirannya. Terima kasih.',
+      'Yth. Anggota [nama_grup],\n\nDengan ini kami mengundang Bapak/Ibu/Rekan-rekan untuk mengikuti rapat pada:\n- Hari/Tanggal: [hari], [tanggal]\n- Waktu: [Jam]\n- Tempat/Link: [Lokasi]\n\nMohon kehadirannya. Terima kasih.',
   },
   {
     id: 'tpl-personal',
     name: 'Sapaan Personal (CSV)',
     content:
-      'Halo *{{nama}}*,\n\nKami ingin menyampaikan informasi penting pada {{hari}}, {{tanggal}}.\n\n[Tulis pesan Anda di sini]\n\nTerima kasih.',
+      'Halo [nama],\n\nKami ingin menyampaikan informasi penting pada [hari], [tanggal].\n\n[Tulis pesan Anda di sini]\n\nTerima kasih.',
   },
 ];
 
@@ -75,11 +75,11 @@ function renderVariables(text, vars = {}) {
   const hari = now.toLocaleDateString('id-ID', { weekday: 'long' });
 
   return String(text || '')
-    .replace(/\{\{\s*nama_grup\s*\}\}/gi, vars.groupName || '')
-    .replace(/\{\{\s*nama\s*\}\}/gi, vars.name || '')
-    .replace(/\{\{\s*nomor\s*\}\}/gi, vars.phone || '')
-    .replace(/\{\{\s*tanggal\s*\}\}/gi, tanggal)
-    .replace(/\{\{\s*hari\s*\}\}/gi, hari);
+    .replace(/\[\s*nama_grup\s*\]|\{\{\s*nama_grup\s*\}\}/gi, vars.groupName || '')
+    .replace(/\[\s*nama\s*\]|\{\{\s*nama\s*\}\}/gi, vars.name || '')
+    .replace(/\[\s*nomor\s*\]|\{\{\s*nomor\s*\}\}/gi, vars.phone || '')
+    .replace(/\[\s*tanggal\s*\]|\{\{\s*tanggal\s*\}\}/gi, tanggal)
+    .replace(/\[\s*hari\s*\]|\{\{\s*hari\s*\}\}/gi, hari);
 }
 
 module.exports = {

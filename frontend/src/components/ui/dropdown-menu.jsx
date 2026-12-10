@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useRef, useState } from 'react';
 
 const DropdownContext = createContext(null);
 
-export function DropdownMenu({ children }) {
+export function DropdownMenu({ className = '', children }) {
   const [open, setOpen] = useState(false);
   const containerRef = useRef(null);
 
@@ -26,7 +26,7 @@ export function DropdownMenu({ children }) {
 
   return (
     <DropdownContext.Provider value={{ open, setOpen }}>
-      <div ref={containerRef} className="relative inline-flex">
+      <div ref={containerRef} className={`relative inline-flex ${className}`}>
         {children}
       </div>
     </DropdownContext.Provider>

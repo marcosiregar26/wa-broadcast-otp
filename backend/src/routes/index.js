@@ -3,6 +3,7 @@ const db = require('../db/database');
 const otpProvider = require('../services/otpProvider');
 const authService = require('../services/authService');
 const templateService = require('../services/templateService');
+const sessionStore = require('../services/sessionStore');
 
 module.exports = function createRoutes(waManager, io, scheduler) {
   const router = express.Router();
@@ -39,9 +40,108 @@ module.exports = function createRoutes(waManager, io, scheduler) {
     res.json({ apiKey: authService.rotateApiKey() });
   });
 
+  // Profil Admin (tersimpan di database)
+  router.get('/auth/profile', authService.requireAdmin, async (req, res) => {
+    try {
+      const profile = await db.getAdminProfile(req.admin?.sub);
+      res.json({ profile });
+    } catch (err) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  router.put('/auth/profile', authService.requireAdmin, async (req, res) => {
+    try {
+      const { institution, bio, avatarUrl } = req.body || {};
+      const profile = await db.updateAdminProfile(req.admin?.sub, {
+        institution,
+        bio,
+        avatarUrl,
+      });
+      res.json({ profile });
+    } catch (err) {
+      res.status(400).json({ error: err.message });
+    }
+  });
+
+  // Kontak Personal CSV (tersimpan di database)
+  router.get('/contacts', authService.requireAdmin, async (req, res) => {
+    try {
+      const contacts = await db.getContacts();
+      res.json({ contacts });
+    } catch (err) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  router.post('/contacts', authService.requireAdmin, async (req, res) => {
+    try {
+      const items = Array.isArray(req.body?.contacts) ? req.body.contacts : [];
+      const contacts = await db.upsertContacts(items);
+      res.json({ contacts });
+    } catch (err) {
+      res.status(400).json({ error: err.message });
+    }
+  });
+
+  router.put('/contacts/:phone', authService.requireAdmin, async (req, res) => {
+    try {
+      const contacts = await db.updateContact(req.params.phone, req.body || {});
+      res.json({ contacts });
+    } catch (err) {
+      res.status(400).json({ error: err.message });
+    }
+  });
+
+  router.delete('/contacts/:phone', authService.requireAdmin, async (req, res) => {
+    try {
+      const contacts = await db.deleteContact(req.params.phone);
+      res.json({ contacts });
+    } catch (err) {
+      res.status(400).json({ error: err.message });
+    }
+  });
+
+  router.delete('/contacts', authService.requireAdmin, async (req, res) => {
+    try {
+      await db.clearContacts();
+      res.json({ contacts: [] });
+    } catch (err) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
   // Cek status koneksi WhatsApp saat ini (publik untuk status bar)
   router.get('/status', (req, res) => {
     res.json(waManager.getState());
+  });
+
+  // Daftar nomor WhatsApp yang sudah pernah login (tersimpan di .wwebjs_auth)
+  router.get('/sessions', authService.requireAdmin, (req, res) => {
+    res.json({
+      activeClientId: sessionStore.getActiveClientId(),
+      sessions: sessionStore.listProfiles(),
+    });
+  });
+
+  // Pindah ke nomor yang sudah pernah login tanpa scan QR ulang
+  router.post('/sessions/switch', authService.requireAdmin, async (req, res) => {
+    try {
+      await waManager.switchSession(req.body?.clientId);
+      res.json({ message: 'Menyambungkan ke nomor tersimpan...' });
+    } catch (err) {
+      res.status(400).json({ error: err.message });
+    }
+  });
+
+  // Buat sesi baru untuk menautkan nomor tambahan tanpa menghapus sesi nomor lama
+  router.post('/sessions/new', authService.requireAdmin, async (req, res) => {
+    try {
+      await waManager.startNewSession();
+      res.json({ message: 'Menyiapkan tautan untuk nomor baru...' });
+    } catch (err) {
+      res.status(400).json({ error: err.message });
+    }
   });
 
   // Minta kode pairing untuk login WhatsApp dengan nomor telepon (tanpa QR)

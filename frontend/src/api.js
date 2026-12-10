@@ -37,20 +37,29 @@ export const socket = io(BACKEND_URL, {
 // Auth & API Key
 export const postAdminLogin = (payload) => api.post('/auth/login', payload);
 export const getAdminMe = () => api.get('/auth/me');
-export const postAdminRename = (username) => api.post('/auth/rename', { username });
+export const getAdminProfile = () => api.get('/auth/profile');
+export const putAdminProfile = (payload) => api.put('/auth/profile', payload);
 export const getApiKey = () => api.get('/auth/api-key');
 export const postRotateApiKey = () => api.post('/auth/api-key/rotate');
 
+// Kontak Personal (Database)
+export const getContacts = () => api.get('/contacts');
+export const postContacts = (contacts) => api.post('/contacts', { contacts });
+export const putContact = (oldPhone, payload) => api.put(`/contacts/${oldPhone}`, payload);
+export const deleteContact = (phone) => api.delete(`/contacts/${phone}`);
+export const deleteAllContacts = () => api.delete('/contacts');
+
 // WhatsApp & Broadcast
 export const getStatus = () => api.get('/status');
+export const getSavedSessions = () => api.get('/sessions');
+export const postSwitchSession = (clientId) => api.post('/sessions/switch', { clientId });
+export const postNewSession = () => api.post('/sessions/new');
 export const getGroups = () => api.get('/groups');
 export const getBroadcastHistory = () => api.get('/broadcasts');
 export const postBroadcast = (payload) => api.post('/broadcast', payload);
 export const postBroadcastContacts = (payload) => api.post('/broadcast/contacts', payload);
 export const postPairingCode = (phone) => api.post('/pairing-code', { phone });
-export const postLogout = () => api.post('/logout');
 export const postRestart = () => api.post('/restart');
-export const postResetSession = () => api.post('/reset-session');
 
 // Templates & Schedules
 export const getTemplates = () => api.get('/templates');
@@ -61,9 +70,6 @@ export const postSchedule = (payload) => api.post('/schedules', payload);
 export const deleteSchedule = (id) => api.delete(`/schedules/${id}`);
 
 // OTP
-export const getOtpConfig = () => api.get('/otp/config');
-export const postOtpConfig = (payload) => api.post('/otp/config', payload);
-export const postTestMetaOtp = () => api.post('/otp/test-meta');
 export const getOtpHistory = () => api.get('/otp/history');
 export const postSendOtp = (payload) => api.post('/otp/send', payload);
 export const postVerifyOtp = (payload) => api.post('/otp/verify', payload);

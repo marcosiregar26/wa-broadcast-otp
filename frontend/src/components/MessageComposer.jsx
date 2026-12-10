@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
   Send,
-  Timer,
   MessageSquareText,
   Paperclip,
   X,
@@ -12,15 +11,18 @@ import {
 } from 'lucide-react';
 import { getTemplates, postTemplate, deleteTemplate } from '../api';
 import { Textarea } from './ui/textarea';
+import { DurationInput } from './ui/duration-input';
+import { Calendar } from './ui/calendar';
 import { toast } from './ui/toast';
 import {
-  Combobox,
-  ComboboxContent,
-  ComboboxEmpty,
-  ComboboxInput,
-  ComboboxItem,
-  ComboboxList,
-} from './ui/combobox';
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectLabel,
+  SelectTrigger,
+  SelectValue,
+} from './ui/select';
 
 export default function MessageComposer({
   message,
@@ -37,6 +39,7 @@ export default function MessageComposer({
   targetMode,
 }) {
   const [templates, setTemplates] = useState([]);
+  const [selectedTplId, setSelectedTplId] = useState(null);
   const [showSaveTpl, setShowSaveTpl] = useState(false);
   const [tplName, setTplName] = useState('');
   const [enableSchedule, setEnableSchedule] = useState(false);
@@ -105,27 +108,35 @@ export default function MessageComposer({
           </label>
         </div>
 
-        {/* Template Combobox */}
+        {/* Template Select */}
         <div className="flex flex-wrap items-center gap-2">
-          <Combobox
-            items={templates}
-            itemToString={(t) => t?.name || ''}
-            onValueChange={(tpl) => {
-              if (tpl?.content) setMessage(tpl.content);
+          <Select
+            items={[
+              { label: 'Pilih Template...', value: null },
+              ...templates.map((t) => ({ label: t.name, value: t.id })),
+            ]}
+            value={selectedTplId}
+            onValueChange={(id) => {
+              setSelectedTplId(id);
+              const found = templates.find((t) => t.id === id);
+              if (found?.content) setMessage(found.content);
             }}
+            className="w-48"
           >
-            <ComboboxInput placeholder="Pilih Template..." />
-            <ComboboxContent>
-              <ComboboxEmpty>Template tidak ditemukan.</ComboboxEmpty>
-              <ComboboxList>
-                {(item) => (
-                  <ComboboxItem key={item.id} value={item}>
-                    {item.name}
-                  </ComboboxItem>
-                )}
-              </ComboboxList>
-            </ComboboxContent>
-          </Combobox>
+            <SelectTrigger className="h-8">
+              <SelectValue placeholder="Pilih Template..." />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectGroup>
+                <SelectLabel>Template Pesan</SelectLabel>
+                {templates.map((t) => (
+                  <SelectItem key={t.id} value={t.id}>
+                    {t.name}
+                  </SelectItem>
+                ))}
+              </SelectGroup>
+            </SelectContent>
+          </Select>
 
           <button
             type="button"
@@ -183,7 +194,7 @@ export default function MessageComposer({
         value={message}
         onChange={(e) => setMessage(e.target.value)}
         rows={6}
-        placeholder="Tulis pesan... Variabel: {{nama_grup}} / {{nama}}, {{tanggal}}, {{hari}}"
+        placeholder="Tulis pesan... Variabel: [nama_grup] / [nama], [tanggal], [hari]"
         className="min-h-[160px] resize-y p-4 text-base sm:text-sm lg:min-h-[240px]"
       />
 
@@ -213,23 +224,16 @@ export default function MessageComposer({
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2.5">
-          <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 focus-within:border-emerald-600 focus-within:bg-white focus-within:ring-2 focus-within:ring-emerald-600/30">
-            <Timer size={14} aria-hidden="true" className="text-slate-500" />
-            <label htmlFor="broadcast-delay" className="text-xs font-medium text-slate-600">
-              Jeda
-            </label>
-            <input
-              id="broadcast-delay"
-              name="delaySeconds"
-              type="number"
-              inputMode="numeric"
-              min={1}
-              value={delaySeconds}
-              onChange={(e) => setDelaySeconds(Number(e.target.value))}
-              className="w-12 bg-transparent text-base font-semibold tabular-nums text-slate-800 focus-visible:outline-none sm:text-sm"
-            />
-            <span className="text-xs text-slate-500">dtk</span>
-          </div>
+          <DurationInput
+            id="broadcast-delay"
+            name="delaySeconds"
+            label="Jeda"
+            unit="dtk"
+            value={delaySeconds}
+            min={1}
+            max={60}
+            onChange={setDelaySeconds}
+          />
 
           <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-100">
             <Paperclip size={14} />
@@ -247,7 +251,15 @@ export default function MessageComposer({
             onClick={() => {
               const next = !enableSchedule;
               setEnableSchedule(next);
-              if (!next) setScheduledAt('');
+              if (!next) {
+                setScheduledAt('');
+              } else if (!scheduledAt) {
+                const d = new Date(Date.now() + 5 * 60 * 1000);
+                const pad = (n) => String(n).padStart(2, '0');
+                setScheduledAt(
+                  `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
+                );
+              }
             }}
             className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-medium transition-colors ${
               enableSchedule
@@ -275,20 +287,62 @@ export default function MessageComposer({
         </button>
       </div>
 
-      {enableSchedule && (
-        <div className="flex flex-wrap items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50/60 px-3.5 py-2.5">
-          <label htmlFor="schedule-time" className="text-xs font-semibold text-emerald-900">
-            Waktu Kirim Otomatis:
-          </label>
-          <input
-            id="schedule-time"
-            type="datetime-local"
-            value={scheduledAt}
-            onChange={(e) => setScheduledAt(e.target.value)}
-            className="rounded-lg border border-emerald-200 bg-white px-3 py-1.5 text-xs text-slate-800"
-          />
-        </div>
-      )}
+      {enableSchedule && (() => {
+        const parsedDate = scheduledAt ? new Date(scheduledAt) : new Date();
+        const validDate = !Number.isNaN(parsedDate.getTime()) ? parsedDate : new Date();
+        const pad = (n) => String(n).padStart(2, '0');
+        const timePart = scheduledAt && scheduledAt.includes('T')
+          ? scheduledAt.split('T')[1].slice(0, 5)
+          : `${pad(validDate.getHours())}:${pad(validDate.getMinutes())}`;
+
+        const handleDateSelect = (day) => {
+          if (!day) return;
+          const dateStr = `${day.getFullYear()}-${pad(day.getMonth() + 1)}-${pad(day.getDate())}`;
+          setScheduledAt(`${dateStr}T${timePart}`);
+        };
+
+        const handleTimeChange = (e) => {
+          const nextTime = e.target.value || '09:00';
+          const dateStr = `${validDate.getFullYear()}-${pad(validDate.getMonth() + 1)}-${pad(validDate.getDate())}`;
+          setScheduledAt(`${dateStr}T${nextTime}`);
+        };
+
+        return (
+          <div className="flex flex-col gap-3 rounded-xl border border-emerald-200 bg-emerald-50/60 p-4 sm:flex-row sm:items-start">
+            <Calendar
+              mode="single"
+              selected={validDate}
+              onSelect={handleDateSelect}
+              captionLayout="dropdown"
+              disabled={{ before: new Date() }}
+              className="rounded-lg border shadow-xs"
+            />
+            <div className="flex flex-1 flex-col gap-3">
+              <div>
+                <p className="text-xs font-bold text-emerald-950">Waktu Kirim Otomatis</p>
+                <p className="mt-0.5 text-[11px] text-emerald-800/80">
+                  Pilih tanggal di kalender dan atur jam pengiriman broadcast.
+                </p>
+              </div>
+              <div>
+                <label htmlFor="schedule-time-input" className="mb-1 block text-xs font-semibold text-emerald-900">
+                  Jam Kirim
+                </label>
+                <input
+                  id="schedule-time-input"
+                  type="time"
+                  value={timePart}
+                  onChange={handleTimeChange}
+                  className="rounded-lg border border-emerald-200 bg-white px-3 py-1.5 text-xs font-semibold tabular-nums text-slate-800 focus:border-emerald-600 focus:outline-none"
+                />
+              </div>
+              <div className="rounded-lg border border-emerald-200/80 bg-white/80 px-3 py-2 text-xs text-emerald-900">
+                Dijadwalkan: <span className="font-semibold">{validDate.toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</span> pukul <span className="font-semibold tabular-nums">{timePart}</span>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       <p className="text-xs text-slate-500">
         Tips: gunakan jeda minimal 3–5 detik antar tujuan agar akun tidak dianggap spam oleh WhatsApp.

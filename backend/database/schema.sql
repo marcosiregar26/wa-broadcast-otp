@@ -53,5 +53,25 @@ CREATE TABLE IF NOT EXISTS otp_requests (
   created_at INTEGER NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS admin_profiles (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  username TEXT NOT NULL UNIQUE,
+  role TEXT NOT NULL DEFAULT 'Super Admin',
+  email TEXT NOT NULL DEFAULT 'admin@stbhinneka.ac.id',
+  institution TEXT NOT NULL DEFAULT 'Universitas Satya Terra Bhinneka',
+  bio TEXT NOT NULL DEFAULT 'Administrator Broadcast & OTP WhatsApp Kampus',
+  avatar_url TEXT,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS contacts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  phone TEXT NOT NULL UNIQUE,
+  name TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_broadcast_logs_broadcast_id ON broadcast_logs(broadcast_id);
 CREATE INDEX IF NOT EXISTS idx_otp_requests_phone_created ON otp_requests(phone, created_at DESC);

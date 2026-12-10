@@ -6,6 +6,7 @@ const qrcode = require('qrcode');
 const db = require('./db/database');
 const otpProvider = require('./services/otpProvider');
 const templateService = require('./services/templateService');
+const sessionStore = require('./services/sessionStore');
 
 class WhatsAppManager {
   constructor(io) {
@@ -25,6 +26,7 @@ class WhatsAppManager {
     this.otpCooldownMap = new Map();
     this._groupsPollTimer = null;
     this._lastGroupsHash = '';
+    this.currentClientId = sessionStore.getActiveClientId();
   }
 
   _stopGroupsPolling() {
@@ -48,10 +50,67 @@ class WhatsAppManager {
     }
   }
 
+  async _fetchLiveProfile() {
+    if (!this.client?.pupPage) return null;
+    try {
+      const live = await this.client.pupPage.evaluate(() => {
+        try {
+          const conn = window.require?.('WAWebConnModel')?.Conn || window.Store?.Conn;
+          const meUser =
+            window.require?.('WAWebUserPrefsMeUser')?.getMaybeMePnUser?.() ||
+            window.require?.('WAWebUserPrefsMeUser')?.getMaybeMeLidUser?.();
+          const wid = conn?.wid?._serialized || meUser?._serialized;
+          const contact = wid && window.Store?.Contact?.get ? window.Store.Contact.get(wid) : null;
+          const name =
+            contact?.verifiedName ||
+            conn?.pushname ||
+            contact?.pushname ||
+            contact?.name ||
+            null;
+          const number = meUser?.user || conn?.wid?.user || null;
+          return { name, number };
+        } catch {
+          return null;
+        }
+      });
+      return live;
+    } catch {
+      return null;
+    }
+  }
+
+  async _syncProfile() {
+    if (this.status !== 'ready' || !this.client?.pupPage) return;
+    const live = await this._fetchLiveProfile();
+    if (!live || (!live.name && !live.number)) return;
+    const nextName = live.name || this.me?.name || null;
+    const nextNumber = live.number || this.me?.number || null;
+    if (nextName === this.me?.name && nextNumber === this.me?.number) return;
+
+    this.me = { name: nextName, number: nextNumber };
+    sessionStore.saveProfile({
+      clientId: this.currentClientId,
+      phoneNumber: nextNumber,
+      displayName: nextName,
+    });
+    try {
+      await db.upsertSession({
+        phoneNumber: nextNumber,
+        displayName: nextName,
+        status: 'ready',
+      });
+    } catch {
+      // abaikan jika db gagal sementara
+    }
+    this.io.emit('wa:profile-updated', { me: this.me });
+  }
+
   _startGroupsPolling() {
     this._stopGroupsPolling();
+    this._syncProfile();
     this._groupsPollTimer = setInterval(() => {
       this._syncAndEmitGroups();
+      this._syncProfile();
     }, 5000);
   }
 
@@ -111,6 +170,7 @@ class WhatsAppManager {
               hasWWebJS: typeof window.WWebJS !== 'undefined',
               hasCallback: typeof window.onAppStateHasSyncedEvent === 'function',
               progressVal,
+              domRef: document.querySelector('[data-ref]')?.getAttribute('data-ref') || null,
               bodyText: (document.body?.innerText || '').replace(/\s+/g, ' ').slice(0, 120),
             };
           } catch {
@@ -123,6 +183,22 @@ class WhatsAppManager {
         );
 
         if (!state) return;
+
+        // Jika QR sudah dirender di DOM pada halaman login, langsung tampilkan ke frontend tanpa menunggu Debug.VERSION
+        if (state.domRef && this.status !== 'ready' && this.status !== 'authenticated') {
+          if (this._lastDomRef !== state.domRef) {
+            this._lastDomRef = state.domRef;
+            const qrImage = await qrcode.toDataURL(state.domRef);
+            this.status = 'qr';
+            this.me = null;
+            this.loading = null;
+            this.lastQrImage = qrImage;
+            this.io.emit('wa:qr', { qrImage });
+            this.io.emit('wa:status', { status: this.status, loading: null });
+            console.log('[WA] qr (fast DOM)');
+          }
+          return;
+        }
 
         // Halaman login (QR/nomor telepon) juga punya elemen <progress>, jadi hanya
         // anggap "mengunduh" jika sudah terautentikasi / teks sinkronisasi muncul.
@@ -160,25 +236,17 @@ class WhatsAppManager {
             console.warn(
               '[WA] Fallback ready: WWebJS sudah aktif tetapi event ready library tidak terpicu. Mengaktifkan status ready...'
             );
-            const meInfo = await this.client.pupPage.evaluate(() => {
-              try {
-                const conn = window.require?.('WAWebConnModel')?.Conn;
-                const meUser =
-                  window.require?.('WAWebUserPrefsMeUser')?.getMaybeMePnUser?.() ||
-                  window.require?.('WAWebUserPrefsMeUser')?.getMaybeMeLidUser?.();
-                return {
-                  name: conn?.pushname || null,
-                  number: meUser?.user || conn?.wid?.user || null,
-                };
-              } catch {
-                return null;
-              }
-            });
+            const meInfo = await this._fetchLiveProfile();
             this._clearWatchdog();
             this.status = 'ready';
             this.lastQrImage = null;
             this.loading = null;
             this.me = meInfo || this.me;
+            sessionStore.saveProfile({
+              clientId: this.currentClientId,
+              phoneNumber: this.me?.number,
+              displayName: this.me?.name,
+            });
             const session = await db.upsertSession({
               phoneNumber: this.me?.number,
               displayName: this.me?.name,
@@ -190,6 +258,7 @@ class WhatsAppManager {
               me: this.me,
               loading: null,
             });
+            this._startGroupsPolling();
             return;
           }
         }
@@ -199,31 +268,28 @@ class WhatsAppManager {
     }, 2000);
   }
 
-  init() {
+  init(overrideClientId) {
     this._clearWatchdog();
     this._stopGroupsPolling();
     this._lastGroupsHash = '';
-    console.log('[WA] init');
+    const clientId = overrideClientId || sessionStore.getActiveClientId();
+    this.currentClientId = clientId;
+    console.log(`[WA] init (session: ${clientId})`);
 
     const authStrategy = new LocalAuth({
-      dataPath: './.wwebjs_auth',
+      dataPath: sessionStore.AUTH_DIR,
+      ...(clientId && clientId !== 'default' ? { clientId } : {}),
       rmMaxRetries: 5,
     });
 
-    // Di Windows, LocalAuth.logout() bisa gagal dengan EBUSY karena Chrome masih
-    // mengunci file session/lockfile saat event framenavigated berjalan.
-    const originalLogout = authStrategy.logout.bind(authStrategy);
-    authStrategy.logout = async () => {
-      try {
-        await originalLogout();
-      } catch (err) {
-        console.warn('[LocalAuth] Gagal menghapus folder sesi (akan diabaikan):', err.message);
-      }
-    };
+    // Jangan hapus folder sesi otomatis saat logout/switch agar nomor yang sudah login
+    // tetap tersimpan dan bisa dipilih kembali tanpa scan QR ulang.
+    authStrategy.logout = async () => {};
 
     this.status = 'idle';
     this.me = null;
     this.lastQrImage = null;
+    this._lastDomRef = null;
     this.lastPairingCode = null;
     this.pairingPhone = null;
     this.loading = null;
@@ -333,7 +399,16 @@ class WhatsAppManager {
       this.pairingPhone = null;
       this.loading = null;
       const info = client.info;
-      this.me = { name: info?.pushname, number: info?.wid?.user };
+      const liveInfo = await this._fetchLiveProfile();
+      this.me = {
+        name: liveInfo?.name || info?.pushname || null,
+        number: liveInfo?.number || info?.wid?.user || null,
+      };
+      sessionStore.saveProfile({
+        clientId: this.currentClientId,
+        phoneNumber: this.me?.number,
+        displayName: this.me?.name,
+      });
       const session = await db.upsertSession({
         phoneNumber: this.me?.number,
         displayName: this.me?.name,
@@ -448,10 +523,7 @@ class WhatsAppManager {
     };
   }
 
-  /**
-   * Meminta kode pairing 8 karakter untuk login WhatsApp menggunakan nomor telepon
-   * tanpa perlu memindai QR code.
-   */
+  // Meminta kode pairing 8 karakter untuk login WhatsApp menggunakan nomor telepon tanpa QR code.
   async requestPairingCode(phone) {
     if (this.status === 'ready') {
       throw new Error('WhatsApp sudah terhubung.');
@@ -512,10 +584,41 @@ class WhatsAppManager {
       }
     }
     await new Promise((resolve) => setTimeout(resolve, 1000));
+    const folder =
+      this.currentClientId && this.currentClientId !== 'default'
+        ? `session-${this.currentClientId}`
+        : 'session';
     try {
-      await fs.promises.rm(path.resolve('./.wwebjs_auth/session/lockfile'), { force: true });
+      await fs.promises.rm(path.join(sessionStore.AUTH_DIR, folder, 'lockfile'), { force: true });
     } catch {
       // abaikan jika tidak ada
+    }
+  }
+
+  async switchSession(clientId) {
+    if (this.isRestarting) return;
+    this.isRestarting = true;
+    this._clearWatchdog();
+    try {
+      await this._destroyCurrentClient();
+      const targetId = sessionStore.setActiveClientId(clientId || 'default');
+      this.init(targetId);
+    } finally {
+      this.isRestarting = false;
+    }
+  }
+
+  async startNewSession() {
+    if (this.isRestarting) return;
+    this.isRestarting = true;
+    this._clearWatchdog();
+    try {
+      await this._destroyCurrentClient();
+      const newClientId = `wa_${Date.now()}`;
+      sessionStore.setActiveClientId(newClientId);
+      this.init(newClientId);
+    } finally {
+      this.isRestarting = false;
     }
   }
 
@@ -575,14 +678,9 @@ class WhatsAppManager {
     this.io.emit('wa:status', { status: this.status, loading: null });
   }
 
-  /**
-   * Mengambil semua chat yang berupa grup (termasuk "grup komunitas").
-   *
-   * Catatan: event 'ready' dari whatsapp-web.js kadang terpicu SEBELUM
-   * store internal WhatsApp Web selesai sinkronisasi chat, sehingga
-   * getChats() bisa gagal (error evaluasi Puppeteer) beberapa detik
-   * pertama. Karena itu di sini kita retry beberapa kali dengan jeda.
-   */
+  // Mengambil semua chat yang berupa grup (termasuk grup komunitas).
+  // Catatan: event 'ready' kadang terpicu sebelum store WhatsApp Web selesai sinkronisasi,
+  // sehingga getGroups() melakukan retry beberapa kali dengan jeda.
   async getGroups({ retries = 4, retryDelayMs = 2000 } = {}) {
     if (this.status !== 'ready') {
       throw new Error('WhatsApp belum terhubung (belum scan QR / belum ready).');
@@ -648,9 +746,7 @@ class WhatsAppManager {
     );
   }
 
-  /**
-   * Mengirim pesan (dan opsional lampiran media/dokumen) ke banyak grup secara berurutan.
-   */
+  // Mengirim pesan (dan opsional lampiran media/dokumen) ke banyak grup secara berurutan.
   async sendToGroups({ groupIds, message, delayMs = 3000, media = null, onProgress }) {
     if (this.status !== 'ready') {
       throw new Error('WhatsApp belum terhubung (belum scan QR / belum ready).');
@@ -742,9 +838,7 @@ class WhatsAppManager {
     return results;
   }
 
-  /**
-   * Mengirim pesan personal (dan opsional media) ke daftar kontak dari CSV/manual.
-   */
+  // Mengirim pesan personal (dan opsional media) ke daftar kontak dari CSV/manual.
   async sendToContacts({ contacts, message, delayMs = 3000, media = null, onProgress }) {
     if (this.status !== 'ready') {
       throw new Error('WhatsApp belum terhubung (belum scan QR / belum ready).');
@@ -856,10 +950,7 @@ class WhatsAppManager {
     return code;
   }
 
-  /**
-   * Membuat kode OTP acak secara otomatis dan mengirimkannya ke nomor tujuan
-   * melalui provider terpilih (WA Web, Meta Cloud API, Fonnte, Wablas, Webhook, atau Virtual).
-   */
+  // Membuat kode OTP 6 digit acak dan mengirimkannya ke nomor tujuan melalui WhatsApp Web.
   async sendOtp({ phone, length = 6, expiresMinutes = 5, template, provider: requestedProvider }) {
     const normalizedPhone = this.normalizePhone(phone);
     const lastSentAt = this.otpCooldownMap.get(normalizedPhone) || 0;
@@ -955,9 +1046,7 @@ class WhatsAppManager {
     };
   }
 
-  /**
-   * Memverifikasi kode OTP yang tersimpan di database untuk suatu nomor WhatsApp.
-   */
+  // Memverifikasi kode OTP yang tersimpan di database untuk suatu nomor WhatsApp.
   async verifyOtp({ phone, code }) {
     const normalizedPhone = this.normalizePhone(phone);
     const entry = await db.getLatestSentOtpByPhone(normalizedPhone);

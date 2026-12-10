@@ -1,0 +1,11 @@
+{
+  "name": "wa-broadcast-otp",
+  "version": "1.0.0",
+  "private": true,
+  "description": "WhatsApp Broadcast & OTP Bot (Backend + Frontend)",
+  "scripts": {
+    "dev": "node scripts/dev.js",
+    "migrate": "npm --prefix backend run migrate",
+    "migseed": "npm --prefix backend run migseed"
+  }
+}

@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
-import { Upload, UserPlus, Trash2, Users } from 'lucide-react';
+import { Upload, UserPlus, Trash2, Users, SquarePen, Check, X } from 'lucide-react';
+import { postContacts, putContact, deleteContact, deleteAllContacts } from '../api';
 import {
   Empty,
   EmptyContent,
@@ -10,6 +11,7 @@ import {
 } from './ui/empty';
 import { Button } from './ui/button';
 import { Textarea } from './ui/textarea';
+import { toast } from './ui/toast';
 
 function parseContactLines(text) {
   const lines = String(text || '')
@@ -45,7 +47,45 @@ function parseContactLines(text) {
 
 export default function ContactImport({ contacts, setContacts }) {
   const [rawInput, setRawInput] = useState('');
+  const [editingPhone, setEditingPhone] = useState(null);
+  const [editName, setEditName] = useState('');
+  const [editPhone, setEditPhone] = useState('');
   const fileInputRef = useRef(null);
+
+  const startEdit = (contact) => {
+    setEditingPhone(contact.phone);
+    setEditName(contact.name || '');
+    setEditPhone(contact.phone || '');
+  };
+
+  const cancelEdit = () => {
+    setEditingPhone(null);
+    setEditName('');
+    setEditPhone('');
+  };
+
+  const saveEdit = async () => {
+    const cleanedPhone = editPhone.replace(/\D/g, '');
+    if (cleanedPhone.length < 8) {
+      toast.add({ type: 'warning', description: 'Nomor telepon minimal 8 digit.' });
+      return;
+    }
+    const trimmedName = editName.trim();
+    try {
+      const { data } = await putContact(editingPhone, { name: trimmedName, phone: cleanedPhone });
+      if (Array.isArray(data?.contacts)) {
+        setContacts(data.contacts);
+      }
+      toast.add({ type: 'success', description: 'Kontak berhasil diperbarui.' });
+      cancelEdit();
+    } catch (err) {
+      toast.add({
+        type: 'error',
+        description: err.response?.data?.error || 'Gagal memperbarui kontak.',
+        priority: 'high',
+      });
+    }
+  };
 
   const handleFile = async (e) => {
     const file = e.target.files?.[0];
@@ -53,24 +93,65 @@ export default function ContactImport({ contacts, setContacts }) {
     const text = await file.text();
     const parsed = parseContactLines(text);
     if (parsed.length > 0) {
-      setContacts((prev) => {
-        const map = new Map(prev.map((c) => [c.phone, c]));
-        for (const item of parsed) map.set(item.phone, item);
-        return Array.from(map.values());
-      });
+      try {
+        const { data } = await postContacts(parsed);
+        if (Array.isArray(data?.contacts)) {
+          setContacts(data.contacts);
+        }
+        toast.add({ type: 'success', description: `${parsed.length} kontak diimpor dan disimpan.` });
+      } catch (err) {
+        toast.add({
+          type: 'error',
+          description: err.response?.data?.error || 'Gagal menyimpan kontak.',
+          priority: 'high',
+        });
+      }
+    } else {
+      toast.add({ type: 'warning', description: 'Tidak ada kontak valid ditemukan di file.' });
     }
     e.target.value = '';
   };
 
-  const handleAddText = () => {
+  const handleAddText = async () => {
     const parsed = parseContactLines(rawInput);
-    if (parsed.length === 0) return;
-    setContacts((prev) => {
-      const map = new Map(prev.map((c) => [c.phone, c]));
-      for (const item of parsed) map.set(item.phone, item);
-      return Array.from(map.values());
-    });
-    setRawInput('');
+    if (parsed.length === 0) {
+      toast.add({ type: 'warning', description: 'Format kontak belum valid (gunakan: Nama, Nomor).' });
+      return;
+    }
+    try {
+      const { data } = await postContacts(parsed);
+      if (Array.isArray(data?.contacts)) {
+        setContacts(data.contacts);
+      }
+      setRawInput('');
+      toast.add({ type: 'success', description: `${parsed.length} kontak ditambahkan dan disimpan.` });
+    } catch (err) {
+      toast.add({
+        type: 'error',
+        description: err.response?.data?.error || 'Gagal menambahkan kontak.',
+        priority: 'high',
+      });
+    }
+  };
+
+  const handleDeleteContact = async (phone) => {
+    try {
+      const { data } = await deleteContact(phone);
+      if (Array.isArray(data?.contacts)) {
+        setContacts(data.contacts);
+      }
+    } catch {
+      setContacts((prev) => prev.filter((x) => x.phone !== phone));
+    }
+  };
+
+  const handleClearContacts = async () => {
+    try {
+      await deleteAllContacts();
+      setContacts([]);
+    } catch {
+      setContacts([]);
+    }
   };
 
   return (
@@ -86,7 +167,7 @@ export default function ContactImport({ contacts, setContacts }) {
         {contacts.length > 0 && (
           <button
             type="button"
-            onClick={() => setContacts([])}
+            onClick={handleClearContacts}
             className="text-xs font-medium text-rose-600 hover:underline"
           >
             Kosongkan
@@ -117,8 +198,8 @@ export default function ContactImport({ contacts, setContacts }) {
           </Button>
         </div>
         <p className="text-[11px] text-slate-500">
-          Gunakan variabel <code className="rounded bg-slate-100 px-1">{'{{nama}}'}</code> atau{' '}
-          <code className="rounded bg-slate-100 px-1">{'{{nomor}}'}</code> di pesan untuk sapaan otomatis.
+          Gunakan variabel <code className="rounded bg-slate-100 px-1">[nama]</code> atau{' '}
+          <code className="rounded bg-slate-100 px-1">[nomor]</code> di pesan untuk sapaan otomatis.
         </p>
       </div>
 
@@ -152,19 +233,87 @@ export default function ContactImport({ contacts, setContacts }) {
             {contacts.map((c) => (
               <div
                 key={c.phone}
-                className="flex items-center justify-between rounded-xl bg-slate-50 px-3 py-2 text-xs"
+                className="flex items-center justify-between gap-2 rounded-xl bg-slate-50 px-3 py-2 text-xs"
               >
-                <div className="min-w-0 flex-1">
-                  <p className="truncate font-semibold text-slate-800">{c.name || 'Tanpa Nama'}</p>
-                  <p className="tabular-nums text-[11px] text-slate-500">+{c.phone}</p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setContacts((prev) => prev.filter((x) => x.phone !== c.phone))}
-                  className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
-                >
-                  <Trash2 size={13} />
-                </button>
+                {editingPhone === c.phone ? (
+                  <>
+                    <div className="min-w-0 flex-1 space-y-1.5">
+                      <input
+                        type="text"
+                        value={editName}
+                        onChange={(e) => setEditName(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') saveEdit();
+                          if (e.key === 'Escape') cancelEdit();
+                        }}
+                        placeholder="Nama kontak"
+                        aria-label="Edit nama kontak"
+                        autoFocus
+                        className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-800 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
+                      />
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        value={editPhone}
+                        onChange={(e) => setEditPhone(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') saveEdit();
+                          if (e.key === 'Escape') cancelEdit();
+                        }}
+                        placeholder="Nomor WhatsApp"
+                        aria-label="Edit nomor kontak"
+                        className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] tabular-nums text-slate-700 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
+                      />
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={saveEdit}
+                        aria-label="Simpan kontak"
+                        title="Simpan"
+                        className="rounded-lg p-1.5 text-emerald-600 transition-colors hover:bg-emerald-50"
+                      >
+                        <Check size={14} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={cancelEdit}
+                        aria-label="Batal edit"
+                        title="Batal"
+                        className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-slate-200/70 hover:text-slate-700"
+                      >
+                        <X size={14} />
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate font-semibold text-slate-800">{c.name || 'Tanpa Nama'}</p>
+                      <p className="tabular-nums text-[11px] text-slate-500">+{c.phone}</p>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => startEdit(c)}
+                        aria-label="Edit kontak"
+                        title="Edit kontak"
+                        className="rounded p-1 text-slate-400 transition-colors hover:bg-slate-200/70 hover:text-slate-700"
+                      >
+                        <SquarePen size={13} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteContact(c.phone)}
+                        aria-label="Hapus kontak"
+                        title="Hapus kontak"
+                        className="rounded p-1 text-slate-400 transition-colors hover:bg-rose-50 hover:text-rose-600"
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    </div>
+                  </>
+                )}
               </div>
             ))}
           </div>

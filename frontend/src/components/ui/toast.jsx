@@ -14,14 +14,15 @@ function removeToast(id) {
 }
 
 export const toast = {
-  add({ type = 'default', title, description, duration = 4000 }) {
+  add({ type = 'default', title, description, priority, duration }) {
     const id = `toast-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-    const item = { id, type, title, description };
+    const item = { id, type, title, description, priority };
     toastsState = [...toastsState.slice(-4), item];
     notify();
 
-    if (duration > 0) {
-      setTimeout(() => removeToast(id), duration);
+    const ms = duration !== undefined ? duration : priority === 'high' ? 6000 : 4000;
+    if (ms > 0) {
+      setTimeout(() => removeToast(id), ms);
     }
     return id;
   },
